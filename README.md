@@ -6,7 +6,7 @@ A headless MCP server (TypeScript, stdio) for emergency-assistance funding at tw
 | Expectation | Where |
 |---|---|
 | Technical specification / approach | [docs/SPEC.md](docs/SPEC.md): requirements R1 to R15, behaviour, data model, tools, permissions, acceptance criteria, implementation plan, production auth, revision log. [docs/DESIGN.md](docs/DESIGN.md): approach. Initial design from before coding: `docs/design/system-design.md`, `docs/DECISIONS.md` (**TODO author:** copy these in from your planning folder) |
-| Working solution | `src/` (run instructions below) |
+| Working solution | `src/` (run instructions below); demo: `npm run demo`, with a recorded run in [docs/DEMO.md](docs/DEMO.md) |
 | Automated tests | `tests/`: 38 tests (see [Tests and results](#tests-and-results)) |
 | Setup and run instructions | [below](#setup) |
 | Assumptions, limitations, design decisions | [docs/DESIGN.md](docs/DESIGN.md) |
@@ -44,7 +44,7 @@ Settings: `COMMUNITY_BRIDGE_STAFF_ID` (required), `COMMUNITY_BRIDGE_DB` (default
 }
 ```
 
-**The demo** (`npm run demo`) starts the server as the case worker, the manager and finance. It lists the tools, creates a $300 request, approves it, records the payment, shows that a payment retry is refused, and prints the final summary: **$300.00 paid, $0.00 committed, $9,700.00 available** on the $10,000 rent fund, as in the brief's example.
+**The demo** (`npm run demo`) is a plain MCP client with no language model. It starts the server as the case worker, the manager, finance and another nonprofit's manager. It discovers the tools, then creates, approves and pays a $300 request, ending at **$300.00 paid, $0.00 committed, $9,700.00 available** on the $10,000 rent fund, as in the brief's example. Along the way it shows each guardrail refusing: wrong role, repeat approval, payment retry, overspend, and the other nonprofit. It checks every result (21 checks) and exits non-zero on any deviation. A recorded run is in [docs/DEMO.md](docs/DEMO.md).
 
 ### Fixture identities and seed data
 | Staff id | Nonprofit | Role |
@@ -71,7 +71,7 @@ MCP_URL=http://localhost:3000 MCP_ACCESS_KEYS='<json>' npm run live-check   # 25
 | `tests/e2e.test.ts` | 5 | Over MCP stdio: discovery, full flow, schema errors, identity |
 | `tests/http.test.ts` | 4 | HTTP mode: keys, 401s, full flow |
 
-**Actual results** (2026-12-20, Linux, Node 22.23.5): `npm test` **38 of 38 passed**. `npm run typecheck` is clean. `npm run demo` matches the brief's numbers. `live-check` **25 of 25 passed** against a local HTTP server, and against the hosted test copy. Coverage: **84%** of statements overall, `service.ts` 99%, `money.ts` 100% (details and caveats in [DESIGN.md](docs/DESIGN.md#validation-approach)).
+**Actual results** (2026-12-20, Linux, Node 22.23.5): `npm test` **38 of 38 passed**. `npm run typecheck` is clean. `npm run demo` passes all 21 checks and matches the brief's numbers. `live-check` **25 of 25 passed** against a local HTTP server, and against the hosted test copy. Coverage: **84%** of statements overall, `service.ts` 99%, `money.ts` 100% (details and caveats in [DESIGN.md](docs/DESIGN.md#validation-approach)).
 **Not run:** load tests, and Windows or macOS.
 
 ### How competing approvals are handled (R11)
