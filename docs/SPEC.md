@@ -1,6 +1,6 @@
 # Community Bridge MCP Server: Specification
 
-Status: **v1.3, 2026-12-20.** The initial design was written and approved before any code, on 2026-12-19, in the planning session (`docs/design/system-design.md`, `docs/DECISIONS.md`). This document formalises it with requirement IDs and acceptance criteria. Every later change is logged in section 11 with its reason.
+Status: **v1.4, 2026-12-20.** The initial design was written and approved before any code, on 2026-12-19, in the planning session (`docs/design/system-design.md`, `docs/DECISIONS.md`). This document formalises it with requirement IDs and acceptance criteria. Every later change is logged in section 11 with its reason.
 
 ## 1. Users, workflow, goals
 - **Roles, per nonprofit:** a case worker submits requests, a program manager approves or rejects them, and finance records simulated payments. All three read.
@@ -127,3 +127,4 @@ Errors return `isError: true` with the text `{"error":{"code","message","details
 | v1.3 | 2026-12-20 | Identity and role checked inside the write transaction; fund summary read in one statement; `busy_timeout` set before the WAL setting | A review of every concurrent path found a check-then-act gap, a torn read (an amount in neither committed nor pending), and "database is locked" when a server started as another shut down (5 of 8 test runs) |
 | v1.3 | 2026-12-20 | New error code `BUSY` (retryable) when the write lock can't be taken within 5 s (AC12) | It surfaced as `INTERNAL`; the benchmark hit it with 16 processes writing at once |
 | v1.3 | 2026-12-20 | Indexes on requests (nonprofit, created_at) and (fund, status, amount); `npm run bench` | At 100,000 requests, `list_requests` went from 71 ms to 0.3 ms and the funding summary from 11 ms to 4.5 ms |
+| v1.4 | 2026-12-20 | `approve_request`, `reject_request` and `record_payment` carry `destructiveHint: true` | They can't be undone (no cancel or refund tool), so clients that honour the hint ask a person first. Closes part of the prompt-injection limitation |

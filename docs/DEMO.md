@@ -81,7 +81,7 @@ Demo passed: 21 checks across 13 steps.
 ```
 
 ## Test run (same day)
-<details><summary>npm test: 42 of 42 passed</summary>
+<details><summary>npm test: 42 of 42 passed (recorded on Linux before the 43rd test, the confirmation-hint check, was added)</summary>
 
 ```text
  ✓ tests/e2e.test.ts > end-to-end through MCP stdio (R1-R7, R10, R14) > discovers tools, then create -> approve -> pay -> summary with the right identities

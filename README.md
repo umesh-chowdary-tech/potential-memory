@@ -7,7 +7,7 @@ A headless MCP server (TypeScript, stdio) for emergency-assistance funding at tw
 |---|---|
 | Technical specification / approach | [docs/SPEC.md](docs/SPEC.md): requirements R1 to R15, behaviour, data model, tools, permissions, acceptance criteria, implementation plan, production auth, revision log. [docs/DESIGN.md](docs/DESIGN.md): approach. Initial design from before coding: `docs/design/system-design.md`, `docs/DECISIONS.md` (**TODO author:** copy these in from your planning folder) |
 | Working solution | `src/` (run instructions below); demo: `npm run demo`, with a recorded run in [docs/DEMO.md](docs/DEMO.md) |
-| Automated tests | `tests/`: 42 tests (see [Tests and results](#tests-and-results)); benchmark: `npm run bench`, results in [docs/BENCHMARK.md](docs/BENCHMARK.md) |
+| Automated tests | `tests/`: 43 tests (see [Tests and results](#tests-and-results)); benchmark: `npm run bench`, results in [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | Setup and run instructions | [below](#setup) |
 | Assumptions, limitations, design decisions | [docs/DESIGN.md](docs/DESIGN.md) |
 | How AI was used | [below](#how-ai-was-used) |
@@ -17,7 +17,7 @@ You need Node.js **22.13 or newer**, because the server uses the built-in `node:
 ```bash
 npm ci               # install the pinned dependencies
 npm run db:reset     # create and seed data/community-bridge.db; separate from startup, run again any time to reset
-npm test             # 42 tests (about 6 s)
+npm test             # 43 tests (about 6 s on Linux, 35 to 45 s on Windows, where starting processes is slower)
 npm run demo         # MCP client demo: discover tools, create -> approve -> pay -> funding summary
 npm run typecheck
 npm run test:coverage
@@ -32,14 +32,14 @@ $env:COMMUNITY_BRIDGE_STAFF_ID="bridge-manager"; npm start         # PowerShell
 ```
 Settings: `COMMUNITY_BRIDGE_STAFF_ID` (required), `COMMUNITY_BRIDGE_DB` (default `data/community-bridge.db`) and `LOG_DEBUG=1`. A missing or unknown identity, or a database that hasn't been seeded, stops the server with a clear error on stderr.
 
-**From Claude Desktop or another MCP client:** run `npm run build` once, then add one entry per identity, using absolute paths (on Windows, for example `C:\\Users\\you\\bonterra-mcp\\dist\\index.js`):
+**From Claude Desktop or another MCP client:** run `npm run build` once, then add one entry per identity, using absolute paths (on Windows, for example `C:\\Users\\you\\community-bridge-mcp\\dist\\index.js`):
 ```json
 {
   "mcpServers": {
     "community-bridge-manager": {
       "command": "node",
-      "args": ["/ABS/PATH/bonterra-mcp/dist/index.js"],
-      "env": { "COMMUNITY_BRIDGE_STAFF_ID": "bridge-manager", "COMMUNITY_BRIDGE_DB": "/ABS/PATH/bonterra-mcp/data/community-bridge.db" }
+      "args": ["/ABS/PATH/community-bridge-mcp/dist/index.js"],
+      "env": { "COMMUNITY_BRIDGE_STAFF_ID": "bridge-manager", "COMMUNITY_BRIDGE_DB": "/ABS/PATH/community-bridge-mcp/data/community-bridge.db" }
     }
   }
 }
@@ -69,12 +69,17 @@ MCP_URL=http://localhost:3000 MCP_ACCESS_KEYS='<json>' npm run live-check   # 25
 | `tests/service.test.ts` | 24 | Every business rule and failure case on a real SQLite file. Each failure case asserts the DB is unchanged |
 | `tests/money.test.ts` | 3 | Exact dollar parsing and formatting |
 | `tests/concurrency.test.ts` | 6 | Real OS processes released at the same instant: competing approvals, double approval, approve vs reject, double payment, duplicate create; a lock timeout returns `BUSY` |
-| `tests/e2e.test.ts` | 5 | Over MCP stdio: discovery, full flow, schema errors, identity |
+| `tests/e2e.test.ts` | 6 | Over MCP stdio: discovery, full flow, schema errors, identity, confirmation hints on approve/reject/pay |
 | `tests/http.test.ts` | 4 | HTTP mode: keys, 401s, full flow |
 
-**Actual results** (2026-12-20, Linux, Node 22.23.5): `npm test` **42 of 42 passed**. `npm run typecheck` is clean. `npm run demo` passes all 21 checks and matches the brief's numbers. `live-check` **25 of 25 passed** against a local HTTP server, and against the hosted test copy. Coverage: **84%** of statements overall, `service.ts` 99%, `money.ts` 100% (details and caveats in [DESIGN.md](docs/DESIGN.md#validation-approach)).
+**Actual results** (2026-12-20):
+- **Linux, Node 22.23.5:** `npm test` **42 of 42 passed** (before the confirmation-hint test was added). `npm run typecheck` is clean. `npm run demo` passes all 21 checks and matches the brief's numbers. `live-check` **25 of 25 passed** against a local HTTP server, and against the hosted test copy.
+- **Windows 10, Node 22.24.0:** `npm test` **43 of 43 passed**. `typecheck` and `build` are clean, `demo` passes all 21 checks, `live-check` passes 25 of 25 against a local HTTP server, and a fresh copy (`npm ci`, `db:reset`, `test`, `demo`) passes.
+- **Coverage:** **84%** of statements overall, `service.ts` 99%, `money.ts` 100% (details and caveats in [DESIGN.md](docs/DESIGN.md#validation-approach)).
+- **Hosted test copy:** https://community-bridge-mcp.onrender.com (`/healthz` is open; `/mcp` needs one of the access keys set on the host). It runs on a free plan, so the first request after a quiet spell takes about 20 s while it wakes, and it reseeds its data on every restart.
+
 `npm run bench` results and what they mean are in [docs/BENCHMARK.md](docs/BENCHMARK.md).
-**Not run:** Windows or macOS.
+**Not run:** macOS.
 
 ### How competing approvals are handled (R11)
 - **The lock:** approval runs in `BEGIN IMMEDIATE`, so SQLite lets only one writer in at a time across every process sharing the file.

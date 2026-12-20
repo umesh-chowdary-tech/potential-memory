@@ -71,6 +71,9 @@ export function createServer(db: Db, staffId: string | undefined): McpServer {
   const svc = new CommunityBridgeService(db, staffId);
   const server = new McpServer({ name: "community-bridge", version: "1.0.0" });
   const ro = { readOnlyHint: true, openWorldHint: false };
+  // Approve, reject and pay can't be undone (no cancel or refund tool), so clients that honour
+  // destructiveHint ask a person to confirm before running them. Create only adds a Pending request.
+  const decision = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 
   server.registerTool(
     "whoami",
@@ -167,7 +170,7 @@ export function createServer(db: Db, staffId: string | undefined): McpServer {
         "Fails with INSUFFICIENT_FUNDS if available money is too low, or INVALID_STATE if the request is not Pending (e.g. a retry after success).",
       inputSchema: { request_id: id, note: z.string().max(500).optional() },
       outputSchema: transitionOutput,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: decision,
     },
     async (args) => run("approve_request", () => svc.approveRequest(args)),
   );
@@ -179,7 +182,7 @@ export function createServer(db: Db, staffId: string | undefined): McpServer {
       description: "Program managers only. Move a Pending request to Rejected. Funding is not changed.",
       inputSchema: { request_id: id, reason: z.string().max(500).optional() },
       outputSchema: transitionOutput,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: decision,
     },
     async (args) => run("reject_request", () => svc.rejectRequest(args)),
   );
@@ -193,7 +196,7 @@ export function createServer(db: Db, staffId: string | undefined): McpServer {
         "Moves money from committed to paid; available is unchanged. Succeeds once per request; retries return INVALID_STATE.",
       inputSchema: { request_id: id, payment_reference: z.string().max(100).optional() },
       outputSchema: transitionOutput,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: decision,
     },
     async (args) => run("record_payment", () => svc.recordPayment(args)),
   );

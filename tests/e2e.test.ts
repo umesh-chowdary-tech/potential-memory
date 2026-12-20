@@ -79,6 +79,12 @@ describe("end-to-end through MCP stdio (R1-R7, R10, R14)", () => {
     expect((tool.inputSchema.properties as any).amount).toMatchObject({ type: "string", pattern: expect.any(String) });
   });
 
+  it("approve, reject and pay are marked destructive so clients ask a person first", async () => {
+    const cw = await connect("bridge-caseworker");
+    const hints = Object.fromEntries((await cw.listTools()).tools.map((t) => [t.name, t.annotations?.destructiveHint]));
+    expect(hints).toMatchObject({ approve_request: true, reject_request: true, record_payment: true, create_assistance_request: false });
+  });
+
   it("tool arguments cannot change identity (extra fields are ignored)", async () => {
     const cw = await connect("bridge-caseworker");
     const res = await cw.callTool({ name: "whoami", arguments: { staff_id: "bridge-manager", role: "program_manager" } });

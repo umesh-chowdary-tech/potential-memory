@@ -19,8 +19,35 @@ export async function connectAs(staffId: string | undefined, dbPath: string): Pr
     env,
     stderr: "pipe",
   });
+  // Keep the server's stderr while it starts, so a startup refusal (empty DB, unknown identity) is
+  // reported instead of a bare "Connection closed". The listener stays on afterwards so the pipe
+  // keeps draining, but later log lines are dropped instead of piling up in memory.
+  let starting = true;
+  let stderr = "";
+  transport.stderr?.on("data", (chunk: Buffer) => {
+    if (starting) stderr += chunk.toString();
+  });
   const client = new Client({ name: "community-bridge-demo", version: "1.0.0" });
-  await client.connect(transport);
+  try {
+    await client.connect(transport);
+  } catch (err) {
+    const reasons = stderr
+      .split(/\r?\n/)
+      .filter((l) => l.trim())
+      .map((l) => {
+        try {
+          const e = JSON.parse(l);
+          return [e.msg, e.reason, e.hint].filter(Boolean).join(": ");
+        } catch {
+          return l;
+        }
+      });
+    throw new Error(
+      `MCP server for ${staffId ?? "(no identity)"} exited during startup` +
+        (reasons.length ? `:\n  ${reasons.join("\n  ")}` : ` (${(err as Error).message})`),
+    );
+  }
+  starting = false;
   return client;
 }
 

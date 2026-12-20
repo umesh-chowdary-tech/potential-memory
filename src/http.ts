@@ -10,7 +10,7 @@ import { createServer } from "./server.js";
 /**
  * HTTP entry point for online testing (Streamable HTTP, stateless).
  *
- * This is a stand-in for OAuth (SPEC section 7), not a replacement: each fixture identity gets a
+ * This is a stand-in for OAuth (SPEC section 9), not a replacement: each fixture identity gets a
  * secret access key, configured server-side in MCP_ACCESS_KEYS as JSON {"<key>": "<staff id>"}.
  * The caller presents the key as `Authorization: Bearer <key>` or, for clients that cannot set
  * headers, in the URL path `/mcp/<key>`. The key maps to a staff id; tool arguments never do (R1).

@@ -35,10 +35,20 @@ function expectEqual(actual: unknown, expected: unknown, what: string) {
   checks++;
 }
 
-const caseworker = await connectAs("bridge-caseworker", db);
-const manager = await connectAs("bridge-manager", db);
-const finance = await connectAs("bridge-finance", db);
-const harbor = await connectAs("harbor-manager", db);
+type Client = Awaited<ReturnType<typeof connectAs>>;
+let clients: [Client, Client, Client, Client];
+try {
+  clients = await Promise.all([
+    connectAs("bridge-caseworker", db),
+    connectAs("bridge-manager", db),
+    connectAs("bridge-finance", db),
+    connectAs("harbor-manager", db),
+  ]);
+} catch (err) {
+  console.error(`Demo could not start: ${(err as Error).message}`);
+  process.exit(1);
+}
+const [caseworker, manager, finance, harbor] = clients;
 try {
   heading("case worker", "Discover the server's tools over MCP");
   const tools = (await caseworker.listTools()).tools;
