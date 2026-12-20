@@ -10,6 +10,11 @@ async function main() {
   const dbPath = defaultDbPath();
   const staffId = process.env.COMMUNITY_BRIDGE_STAFF_ID;
   const db = openDb(dbPath);
+  const { n } = db.prepare("SELECT COUNT(*) AS n FROM staff").get() as { n: number };
+  if (n === 0) {
+    log("error", "server.database_empty", { db: dbPath, hint: "Run `npm run db:reset` to create and seed the database." });
+    process.exit(2);
+  }
   try {
     const actor = resolveActor(db, staffId);
     log("info", "server.starting", { db: dbPath, staff_id: actor.staffId, role: actor.role, nonprofit_id: actor.nonprofitId });

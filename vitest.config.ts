@@ -1,2 +1,15 @@
 import { defineConfig } from "vitest/config";
-export default defineConfig({ test: { testTimeout: 30000, hookTimeout: 30000, fileParallelism: false, env: { LOG_SILENT: "1" } } });
+export default defineConfig({
+  test: {
+    testTimeout: 30000,
+    hookTimeout: 30000,
+    include: ["tests/**/*.test.ts"],
+    fileParallelism: false,
+    env: { LOG_SILENT: "1" },
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      reporter: ["text"],
+    },
+  },
+});

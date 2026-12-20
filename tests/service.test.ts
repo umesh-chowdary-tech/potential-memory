@@ -121,6 +121,18 @@ describe("insufficient funding (R5)", () => {
   });
 });
 
+describe("stored totals drift (G1, fail closed)", () => {
+  it("payment refuses to run if the fund's committed total no longer covers the request", () => {
+    const t = setup();
+    const r = t.cw.createRequest(baseRequest).request;
+    t.pm.approveRequest({ request_id: r.id });
+    t.db.prepare("UPDATE funds SET committed_cents = 0 WHERE id = 'fund-bridge-rent'").run(); // simulate drift
+    const snap = snapshot(t.db);
+    expectCode(() => t.fin.recordPayment({ request_id: r.id }), "INTERNAL");
+    expect(snapshot(t.db)).toEqual(snap);
+  });
+});
+
 describe("retries and duplicates (R12)", () => {
   it("repeated approval: second call is INVALID_STATE and reserves nothing more", () => {
     const t = setup();

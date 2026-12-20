@@ -29,9 +29,11 @@ describe("end-to-end through MCP stdio (R1-R7, R10, R14)", () => {
 
     const created = await call(cw, "create_assistance_request", {
       participant_id: "par-bridge-001", fund_id: "fund-bridge-rent", purpose: "rent",
-      description: "Rent", amount_cents: 30000,
+      description: "Rent", amount: "300",
     });
     expect(created.ok).toBe(true);
+    // "300" means $300.00, never $3.00 (dollars at the MCP boundary, exact cents inside)
+    expect(created.ok && created.data.request).toMatchObject({ amount_cents: 30000, amount_usd: "300.00" });
     const id = created.ok && created.data.request.id;
 
     // Wrong role through MCP is refused
@@ -57,12 +59,24 @@ describe("end-to-end through MCP stdio (R1-R7, R10, R14)", () => {
 
   it("schema validation rejects bad input before any business logic", async () => {
     const cw = await connect("bridge-caseworker");
-    const res = await cw.callTool({
-      name: "create_assistance_request",
-      arguments: { participant_id: "par-bridge-001", fund_id: "fund-bridge-rent", purpose: "rent", description: "x", amount_cents: 12.5 },
-    });
-    expect(res.isError).toBe(true);
-    expect(JSON.stringify(res.content)).toMatch(/amount_cents/);
+    const args = { participant_id: "par-bridge-001", fund_id: "fund-bridge-rent", purpose: "rent", description: "x" };
+    const count = async () => ((await cw.callTool({ name: "list_requests", arguments: {} })).structuredContent as any).requests.length;
+    const before = await count(); // this describe block shares one database with the flow test above
+    for (const amount of ["12.345", "-5", "1,000.00", "$300", "1e3", 300]) {
+      const res = await cw.callTool({ name: "create_assistance_request", arguments: { ...args, amount } });
+      expect(res.isError, `amount ${JSON.stringify(amount)} should be rejected`).toBe(true);
+    }
+    for (const amount of ["0", "0.00", "1000000.01"]) {
+      const res = await cw.callTool({ name: "create_assistance_request", arguments: { ...args, amount } });
+      expect(JSON.parse((res.content as any)[0].text).error.code).toBe("VALIDATION_ERROR");
+    }
+    expect(await count()).toBe(before); // nothing was created
+  });
+
+  it("tools/list advertises the dollar format so models can see it", async () => {
+    const cw = await connect("bridge-caseworker");
+    const tool = (await cw.listTools()).tools.find((t) => t.name === "create_assistance_request")!;
+    expect((tool.inputSchema.properties as any).amount).toMatchObject({ type: "string", pattern: expect.any(String) });
   });
 
   it("tool arguments cannot change identity (extra fields are ignored)", async () => {

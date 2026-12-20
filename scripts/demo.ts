@@ -21,7 +21,7 @@ try {
     fund_id: "fund-bridge-rent",
     purpose: "rent",
     description: "December rent shortfall",
-    amount_cents: 30000,
+    amount: "300.00",
     client_request_id: `demo-${Date.now()}`,
   });
   if (!created.ok) throw new Error(JSON.stringify(created.error));

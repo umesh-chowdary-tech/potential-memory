@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Db } from "./db.js";
 import { AppError } from "./errors.js";
 import { log } from "./logger.js";
-import { MAX_AMOUNT_CENTS } from "./money.js";
+import { parseUsdToCents, USD_PATTERN } from "./money.js";
 import { CommunityBridgeService } from "./service.js";
 
 // ---- shared output schemas (R10) ----
@@ -138,20 +138,24 @@ export function createServer(db: Db, staffId: string | undefined): McpServer {
       title: "Submit assistance request",
       description:
         "Case workers only. Submit a request for an existing participant against a fund. Starts as Pending and does NOT reserve money. " +
-        "amount_cents is an integer number of US cents (e.g. 30000 = $300.00). Pass client_request_id to make retries safe: " +
+        'amount is US dollars as a string, exact to the cent, e.g. "300" or "300.00". Pass client_request_id to make retries safe: ' +
         "repeating the same call returns the original request instead of creating a duplicate.",
       inputSchema: {
         participant_id: id,
         fund_id: id,
         purpose: z.enum(["rent", "utilities", "transportation", "other"]),
         description: z.string().trim().min(1).max(500),
-        amount_cents: z.number().int().positive().max(MAX_AMOUNT_CENTS),
+        amount: z
+          .string()
+          .regex(USD_PATTERN, 'US dollars like "300.00": digits, at most 2 decimals, no sign, commas or symbols')
+          .describe('Amount in US dollars, e.g. "300.00". Must be between 0.01 and 1000000.00.'),
         client_request_id: z.string().min(1).max(100).optional(),
       },
       outputSchema: { request: requestShape, replayed: z.boolean() },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async (args) => run("create_assistance_request", () => svc.createRequest(args)),
+    async ({ amount, ...rest }) =>
+      run("create_assistance_request", () => svc.createRequest({ ...rest, amount_cents: parseUsdToCents(amount) })),
   );
 
   server.registerTool(

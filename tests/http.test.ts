@@ -53,7 +53,7 @@ describe("HTTP mode (online testing)", () => {
     expect((await data(pm, "whoami")).role).toBe("program_manager");
 
     const { request } = await data(cw, "create_assistance_request", {
-      participant_id: "par-bridge-002", fund_id: "fund-bridge-rent", purpose: "rent", description: "Rent", amount_cents: 30000,
+      participant_id: "par-bridge-002", fund_id: "fund-bridge-rent", purpose: "rent", description: "Rent", amount: "300.00",
     });
     expect((await data(pm, "approve_request", { request_id: request.id })).fund.available_usd).toBe("9700.00");
     expect((await data(fin, "record_payment", { request_id: request.id })).fund).toMatchObject({ paid_usd: "300.00", committed_usd: "0.00" });
