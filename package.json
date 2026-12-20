@@ -1,0 +1,26 @@
+{
+  "name": "community-bridge-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Headless MCP server for Community Bridge emergency assistance funding (Bonterra take-home)",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "db:reset": "node --disable-warning=ExperimentalWarning --import tsx scripts/reset-db.ts",
+    "start": "node --disable-warning=ExperimentalWarning --import tsx src/index.ts",
+    "demo": "node --disable-warning=ExperimentalWarning --import tsx scripts/demo.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "tsx": "4.23.16",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
