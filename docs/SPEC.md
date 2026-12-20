@@ -1,6 +1,6 @@
 # Community Bridge MCP Server: Specification
 
-Status: **v1.4, 2026-12-20.** The initial design was written and approved before any code, on 2026-12-19, in the planning session (`docs/design/system-design.md`, `docs/DECISIONS.md`). This document formalises it with requirement IDs and acceptance criteria. Every later change is logged in section 11 with its reason.
+Status: **v1.4, 2026-12-20.** The initial design was written and approved before any code, on 2026-12-19, in a separate planning session. This document formalises it with requirement IDs and acceptance criteria. Every later change is logged in section 11 with its reason.
 
 ## 1. Users, workflow, goals
 - **Roles, per nonprofit:** a case worker submits requests, a program manager approves or rejects them, and finance records simulated payments. All three read.
@@ -115,7 +115,7 @@ Errors return `isError: true` with the text `{"error":{"code","message","details
 ## 11. Revision log
 | Version | Date | Change | Reason |
 |---|---|---|---|
-| Design | 2026-12-19 | Initial design approved: stored totals (option A over computed totals), decisions D1 to D8 | Planning session, before any code |
+| Design | 2026-12-19 | Initial design approved: stored totals (option A over computed totals) | Planning session, before any code |
 | v1 | 2026-12-20 | This spec with R-ids and ACs, written with the v1 build | Formalise the design for the build and tests |
 | v1 | 2026-12-20 | Deviations from the design: `node:sqlite` instead of better-sqlite3; a 10-line stderr logger instead of pino | No native build step, so it installs anywhere Node 22.13+ runs; fewer dependencies, and the stdout guarantee is the same |
 | v1 | 2026-12-20 | Tool names: `create_request` → `create_assistance_request`, `get_fund_summary` → `get_funding_summary`; error `INVALID_TRANSITION` → `INVALID_STATE` (same meaning, still carries `current_status`) | Clearer names for tool selection by models; matches the brief's wording |

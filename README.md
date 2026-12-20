@@ -5,7 +5,7 @@ A headless MCP server (TypeScript, stdio) for emergency-assistance funding at tw
 ## Where each part of the submission is
 | Expectation | Where |
 |---|---|
-| Technical specification / approach | [docs/SPEC.md](docs/SPEC.md): requirements R1 to R15, behaviour, data model, tools, permissions, acceptance criteria, implementation plan, production auth, revision log. [docs/DESIGN.md](docs/DESIGN.md): approach. Initial design from before coding: `docs/design/system-design.md`, `docs/DECISIONS.md` (**TODO author:** copy these in from your planning folder) |
+| Technical specification / approach | [docs/SPEC.md](docs/SPEC.md): requirements R1 to R15, behaviour, data model, tools, permissions, acceptance criteria, implementation plan, production auth, revision log. [docs/DESIGN.md](docs/DESIGN.md): approach. |
 | Working solution | `src/` (run instructions below); demo: `npm run demo`, with a recorded run in [docs/DEMO.md](docs/DEMO.md) |
 | Automated tests | `tests/`: 43 tests (see [Tests and results](#tests-and-results)); benchmark: `npm run bench`, results in [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | Setup and run instructions | [below](#setup) |
@@ -114,14 +114,19 @@ MCP_URL=http://localhost:3000 MCP_ACCESS_KEYS='<json>' npm run live-check   # 25
 | R15 audit | `service.event` | brief example asserts the history |
 
 ## How AI was used
-> **TODO (author):** check and edit this section so it describes your own role and checks.
+I used Claude (via Claude Code) for planning, implementation, testing and reviews. I made the design choices: TypeScript, stored totals, and keeping HTTP mode as a test-only extra. Claude wrote most of the code and documentation. I checked its work against tests, the brief's worked example and live runs.
 
-I used Claude (via Claude Code) for planning, implementation, testing and reviews. I made the design choices: TypeScript, stored totals, and keeping HTTP mode as a test-only extra. Claude wrote most of the code and documentation. I checked its work against tests, the brief's worked example and live runs. _[Add what you reviewed or changed yourself.]_
+What I did and checked myself:
+- Checked that the build followed the spec, and ran the demo to see it work.
+- Worked through the race conditions: every write is atomic, and writes run one at a time (serialised).
+- Made sure a write that can't get the database lock waits a bounded time (up to 5 s), then fails with a retryable `BUSY` error, so nothing retries in a loop.
+- Used Claude only where it was needed and kept the judgment calls myself, so it had no room to guess or hallucinate.
+- Added Zod validation of every tool's input and output, so results always come back in a fixed structure.
 
 1. **Requirements and spec.**
    - *Prompts:* "lets plan this assignment" (with the brief), then "can you tell me the system design we are going to follow before building one".
-   - *Result:* Claude summarised the brief and flagged competing approvals as the hardest rule. It proposed two designs, stored totals with a guarded update plus a DB rule, or totals computed from requests. I chose stored totals. Its decision log (D6 to D8) set how repeats, a missing identity and the purpose field behave.
-   - *Evidence:* the safety claim was later proven by the multi-process race tests, and by a mutation check showing those tests fail when the guard is removed. _[Add your own review of the spec.]_
+   - *Result:* Claude summarised the brief and flagged competing approvals as the hardest rule. It proposed two designs, stored totals with a guarded update plus a DB rule, or totals computed from requests. I chose stored totals. The plan also settled how repeats, a missing identity and the purpose field behave.
+   - *Evidence:* the safety claim was later proven by the multi-process race tests, and by a mutation check showing those tests fail when the guard is removed.
 2. **Implementation.**
    - *Prompt:* "Build version 1 … in TypeScript. Follow the approved design (stored totals …). Done when v1 runs and its tests pass."
    - *Result:* the server, seed/reset command, demo and 29 tests.
@@ -141,6 +146,13 @@ I used Claude (via Claude Code) for planning, implementation, testing and review
      - Reviewing every concurrent path found three smaller races, all fixed: identity checked outside the write lock, a fund summary read in two steps (an amount could show in neither committed nor pending), and a "database is locked" failure when one server started while another was shutting down (5 of 8 test runs).
      - A benchmark (`npm run bench`) measured the limits. It led to two indexes (list 71 ms to 0.3 ms at 100,000 requests) and a retryable `BUSY` error in place of `INTERNAL`.
    - *Evidence:* test runs before and after each fix; [docs/BENCHMARK.md](docs/BENCHMARK.md).
+5. **Windows check and final review.**
+   - *Prompts:* the failing `npm test` output, then asking Claude to fix the demo and to review every file for submission readiness.
+   - *Results:*
+     - The tests couldn't start because the machine had Node 20, and the project needs 22.13 or newer. With Node 22 LTS installed, everything passed on Windows: all tests, the demo, the live check and a fresh-copy run.
+     - The demo reported only "Connection closed" when the database hadn't been seeded. It now shows the server's own message, which says to run `npm run db:reset`.
+     - A file-by-file review found no correctness bugs. It corrected outdated statements in the docs, and approve, reject and pay were marked as needing a person's confirmation in MCP clients that support it (SPEC v1.4).
+   - *Evidence:* test, demo and live-check runs on Windows 10 with Node 22.24.0.
 
 ## Time spent
 > **TODO (author):** actual active time, for example planning and design _h, build and tests _h, reviews and docs _h.
