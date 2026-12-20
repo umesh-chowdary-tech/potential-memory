@@ -11,7 +11,7 @@ Requires Node.js **22.13+** (uses the built-in `node:sqlite`; tested on 22.23.5)
 npm ci                 # install pinned dependencies
 npm run db:reset       # create/reset data/community-bridge.db and load seed data (separate from startup)
 npm run demo           # MCP client demo: discover tools, create -> approve -> pay -> funding summary
-npm test               # 29 tests: service, multi-process concurrency, end-to-end over MCP stdio
+npm test               # 33 tests: service, multi-process concurrency, end-to-end over MCP stdio
 npm run typecheck
 COMMUNITY_BRIDGE_STAFF_ID=bridge-manager npm start   # run the stdio server as one identity
 ```
@@ -41,12 +41,20 @@ Funds: `fund-bridge-rent` $10,000, `fund-bridge-utilities` $2,500, `fund-harbor-
 ```
 Add one entry per identity you want to act as.
 
+### HTTP mode (online testing only)
+Hosting is out of scope for the assignment; this mode exists so the server can be tried from remote MCP clients.
+```bash
+npm run -s keys:generate            # prints an MCP_ACCESS_KEYS JSON value: {"<secret key>": "<staff id>", ...}
+MCP_ACCESS_KEYS='<that JSON>' PORT=3000 npm run start:http
+```
+Endpoint: `POST /mcp` with `Authorization: Bearer <key>`, or `POST /mcp/<key>` for clients that cannot set headers (e.g. claude.ai custom connectors). `GET /healthz` is open. Stateless Streamable HTTP with JSON responses. The key maps to a staff id on the server, standing in for OAuth (SPEC section 7). Keys in a URL can end up in logs, so treat them as test-only.
+
 ## Layout
 - `src/db.ts` schema, DB rules (CHECK, immutability trigger), `BEGIN IMMEDIATE` helper
 - `src/identity.ts` identity resolution + role matrix
 - `src/service.ts` business rules (transitions, budget math, tenancy)
 - `src/server.ts` MCP tool definitions (input/output schemas, error mapping)
-- `src/index.ts` stdio entry; `src/logger.ts` stderr JSON logs
+- `src/index.ts` stdio entry; `src/http.ts` HTTP entry (online testing); `src/logger.ts` stderr JSON logs
 - `scripts/reset-db.ts`, `scripts/demo.ts`, `scripts/mcp-client.ts`
 - `tests/service.test.ts`, `tests/concurrency.test.ts`, `tests/e2e.test.ts`
 
@@ -74,7 +82,7 @@ Approval runs in `BEGIN IMMEDIATE`, so SQLite grants one writer at a time across
 | R15 audit | `service.event` | brief example asserts history |
 
 ## Test results (actual)
-`npm test` on Node 22.23.5: **3 files, 29 tests, all passed** (~4 s). `npm run typecheck`: clean. `npm run demo`: completes with the brief's numbers (paid $300.00, committed $0.00, available $9,700.00 on the rent fund).
+`npm test` on Node 22.23.5: **4 files, 33 tests, all passed** (includes `tests/http.test.ts`) (~4 s). `npm run typecheck`: clean. `npm run demo`: completes with the brief's numbers (paid $300.00, committed $0.00, available $9,700.00 on the rent fund).
 Not run: no load/soak testing; not tested on Windows/macOS.
 
 ## Known limitations / next priorities
