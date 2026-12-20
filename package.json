@@ -17,7 +17,8 @@
     "start:http": "node --disable-warning=ExperimentalWarning --import tsx src/http.ts",
     "keys:generate": "node --disable-warning=ExperimentalWarning --import tsx scripts/gen-keys.ts",
     "test:coverage": "vitest run --coverage",
-    "live-check": "node --disable-warning=ExperimentalWarning --import tsx scripts/live-check.ts"
+    "live-check": "node --disable-warning=ExperimentalWarning --import tsx scripts/live-check.ts",
+    "bench": "node --disable-warning=ExperimentalWarning --import tsx scripts/bench.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",

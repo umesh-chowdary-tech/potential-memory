@@ -52,6 +52,9 @@ try {
   heading("case worker", "Funding before");
   const before = expectOk(await call(caseworker, "get_funding_summary", { fund_id: "fund-bridge-rent" })).funds[0];
   line(fundLine(before));
+  if (before.committed_cents !== 0 || before.paid_cents !== 0) {
+    throw new Error("this database already has activity from an earlier run. Run `npm run db:reset` first so the numbers match the brief's example");
+  }
 
   heading("case worker", 'Submit a $300.00 rent request for participant par-bridge-001 (amount sent as "300.00")');
   const created = expectOk(

@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { AppError } from "./errors.js";
 
 export type Db = DatabaseSync;
 
@@ -62,6 +63,11 @@ CREATE TABLE IF NOT EXISTS assistance_requests (
   UNIQUE (nonprofit_id, client_request_id)
 );
 CREATE INDEX IF NOT EXISTS idx_requests_np_status ON assistance_requests(nonprofit_id, status);
+-- list_requests walks this in order and stops after "limit" rows instead of sorting every request.
+CREATE INDEX IF NOT EXISTS idx_requests_np_created ON assistance_requests(nonprofit_id, created_at DESC, id);
+-- Covering index: the pending total in fund summaries is read from the index alone.
+-- (Both measured at 100,000 requests in docs/BENCHMARK.md.)
+CREATE INDEX IF NOT EXISTS idx_requests_fund_status ON assistance_requests(fund_id, status, amount_cents);
 
 CREATE TABLE IF NOT EXISTS request_events (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -85,8 +91,11 @@ END;
 export function openDb(path: string = defaultDbPath()): Db {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL;");
+  // busy_timeout must come first: every later statement, even the WAL pragma, may need a lock
+  // that another process briefly holds (for example while it checkpoints on close). Without the
+  // timeout set, a server starting at the same moment as another fails at once with "database is locked".
   db.exec("PRAGMA busy_timeout = 5000;");
+  db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA);
   return db;
@@ -98,7 +107,16 @@ export function openDb(path: string = defaultDbPath()): Db {
  * Any thrown error rolls back, leaving business state unchanged.
  */
 export function inWriteTransaction<T>(db: Db, fn: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec("BEGIN IMMEDIATE");
+  } catch (err) {
+    // Another process held the write lock for longer than busy_timeout. Nothing has been read or
+    // changed yet, so the caller can safely retry the same call.
+    if (isBusy(err)) {
+      throw new AppError("BUSY", "The database is busy with other changes. Nothing was changed; retry the call.", { retryable: true });
+    }
+    throw err;
+  }
   try {
     const result = fn();
     db.exec("COMMIT");
@@ -107,4 +125,10 @@ export function inWriteTransaction<T>(db: Db, fn: () => T): T {
     db.exec("ROLLBACK");
     throw err;
   }
+}
+
+/** SQLITE_BUSY and its extended codes (BUSY_RECOVERY, BUSY_SNAPSHOT, BUSY_TIMEOUT) share the low byte 5. */
+function isBusy(err: unknown): boolean {
+  const errcode = (err as { errcode?: unknown } | null)?.errcode;
+  return typeof errcode === "number" && (errcode & 0xff) === 5;
 }

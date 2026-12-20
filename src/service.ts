@@ -146,14 +146,17 @@ export class CommunityBridgeService {
   }
 
   private fundSummaries(nonprofitId: string): FundDto[] {
-    const funds = this.db.prepare("SELECT * FROM funds WHERE nonprofit_id = ? ORDER BY id").all(nonprofitId) as unknown as FundRow[];
-    const pending = this.db
+    // One statement reads one consistent snapshot. Two separate queries could straddle a concurrent
+    // approval and show the amount in neither committed nor pending (a torn read).
+    const rows = this.db
       .prepare(
-        "SELECT fund_id, SUM(amount_cents) AS total FROM assistance_requests WHERE nonprofit_id = ? AND status = 'Pending' GROUP BY fund_id",
+        `SELECT f.*,
+                COALESCE((SELECT SUM(r.amount_cents) FROM assistance_requests r
+                          WHERE r.fund_id = f.id AND r.status = 'Pending'), 0) AS pending_cents
+         FROM funds f WHERE f.nonprofit_id = ? ORDER BY f.id`,
       )
-      .all(nonprofitId) as { fund_id: string; total: number }[];
-    const pendingBy = new Map(pending.map((p) => [p.fund_id, p.total]));
-    return funds.map((f) => toFundDto(f, pendingBy.get(f.id) ?? 0));
+      .all(nonprofitId) as unknown as (FundRow & { pending_cents: number })[];
+    return rows.map((f) => toFundDto(f, f.pending_cents));
   }
 
   createRequest(input: {
@@ -164,12 +167,13 @@ export class CommunityBridgeService {
     amount_cents: number;
     client_request_id?: string | undefined;
   }) {
-    const a = this.actor();
-    authorize(a, "create_request");
-    if (!Number.isSafeInteger(input.amount_cents) || input.amount_cents <= 0 || input.amount_cents > MAX_AMOUNT_CENTS) {
-      throw new AppError("VALIDATION_ERROR", `amount_cents must be a whole number between 1 and ${MAX_AMOUNT_CENTS}.`);
-    }
     return inWriteTransaction(this.db, () => {
+      // Identity and role are checked under the same write lock as the change itself (no check-then-act gap).
+      const a = this.actor();
+      authorize(a, "create_request");
+      if (!Number.isSafeInteger(input.amount_cents) || input.amount_cents <= 0 || input.amount_cents > MAX_AMOUNT_CENTS) {
+        throw new AppError("VALIDATION_ERROR", `amount_cents must be a whole number between 1 and ${MAX_AMOUNT_CENTS}.`);
+      }
       // Retry safety for creation (R12): same client_request_id + same payload returns the original.
       if (input.client_request_id) {
         const existing = this.db
@@ -215,9 +219,9 @@ export class CommunityBridgeService {
    * allocation - committed - paid >= amount. The CHECK constraint on funds is a second line of defence.
    */
   approveRequest(input: { request_id: string; note?: string | undefined }) {
-    const a = this.actor();
-    authorize(a, "decide_request");
     return inWriteTransaction(this.db, () => {
+      const a = this.actor();
+      authorize(a, "decide_request");
       const req = this.loadRequest(input.request_id, a.nonprofitId);
       this.requireStatus(req, "Pending", "approve");
       const res = this.db
@@ -245,9 +249,9 @@ export class CommunityBridgeService {
 
   /** Pending -> Rejected. Funding unchanged (R6). */
   rejectRequest(input: { request_id: string; reason?: string | undefined }) {
-    const a = this.actor();
-    authorize(a, "decide_request");
     return inWriteTransaction(this.db, () => {
+      const a = this.actor();
+      authorize(a, "decide_request");
       const req = this.loadRequest(input.request_id, a.nonprofitId);
       this.requireStatus(req, "Pending", "reject");
       const at = now();
@@ -260,9 +264,9 @@ export class CommunityBridgeService {
 
   /** Approved -> Paid exactly once; moves the amount from committed to paid (R7). Available is unchanged. */
   recordPayment(input: { request_id: string; payment_reference?: string | undefined }) {
-    const a = this.actor();
-    authorize(a, "record_payment");
     return inWriteTransaction(this.db, () => {
+      const a = this.actor();
+      authorize(a, "record_payment");
       const req = this.loadRequest(input.request_id, a.nonprofitId);
       this.requireStatus(req, "Approved", "pay");
       const res = this.db

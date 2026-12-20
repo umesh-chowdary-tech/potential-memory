@@ -6,6 +6,7 @@ export type ErrorCode =
   | "INVALID_STATE"
   | "INSUFFICIENT_FUNDS"
   | "CONFLICT"
+  | "BUSY"
   | "INTERNAL";
 
 export class AppError extends Error {

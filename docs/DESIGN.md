@@ -18,7 +18,7 @@ An MCP client launches one stdio server process per configured identity, so two 
 | # | Decision | Why | Trade-off |
 |---|---|---|---|
 | 1 | Store `committed` and `paid` totals on each fund; compute `available` | Constant-time checks; easy to read and trace | Totals could drift from the requests. Mitigated by the DB CHECK rule and the fail-closed payment guard; a reconciliation job is future work |
-| 2 | Approval is one `BEGIN IMMEDIATE` transaction: a status update that only matches Pending, a guarded fund update (`available >= amount`), and an audit row | Serialises writers across processes; no gap between the check and the write | SQLite allows one writer at a time, which is fine at this scale |
+| 2 | Approval is one `BEGIN IMMEDIATE` transaction: a status update that only matches Pending, a guarded fund update (`available >= amount`), and an audit row | Serialises writers across processes; identity, role and balance are all checked under the lock, so there's no gap between a check and the write | SQLite allows one writer at a time for the whole file: about 2,900 writes a second in one process, far more than this workload needs ([BENCHMARK.md](BENCHMARK.md)) |
 | 3 | DB rules as a second line of defence: `committed + paid <= allocation`, non-negative integer cents, a trigger that blocks edits | Holds even with an app bug or a manual edit | A DB-level violation surfaces as a generic `INTERNAL` error |
 | 4 | Dollar strings at the tool boundary, integer cents inside | Exact; no floats; a model can't confuse cents with dollars | Callers must send `"300.00"`, not `300` |
 | 5 | Identity from the launcher (env var; access key in HTTP mode), re-read on every call | Arguments and stored text can't grant permissions; removals and role changes apply on the next call | One identity per stdio process |
@@ -37,8 +37,9 @@ One role in one nonprofit per staff member. Rejection reasons are optional. Fund
 |---|---|---|
 | Service tests on a real SQLite file (no mocks) | Every rule, and that each failed action leaves the DB exactly as it was (snapshot compare) | `tests/service.test.ts` |
 | Money tests | Exact parsing and formatting; bad formats rejected | `tests/money.test.ts` |
-| Race tests with real OS processes | Competing approvals never overspend, and the same request is approved once | `tests/concurrency.test.ts` |
-| Mutation check | Removing the `available >= amount` guard makes the race test fail, so the test can catch the bug | Run by hand on 2026-12-20 |
+| Race tests with real OS processes, released together by a start barrier | Competing approvals never overspend; one request is approved, decided or paid only once; a duplicate create makes one request; a lock timeout returns `BUSY` and changes nothing | `tests/concurrency.test.ts` |
+| Mutation checks | The race tests can catch real bugs: removing the `available >= amount` guard fails them, and a planted check-then-act bug is caught in 5 of 5 runs (2 of 3 before the start barrier) | Run by hand on 2026-12-20 |
+| Benchmark | Throughput, waiting time and where it stops scaling, with up to 16 processes and 100,000 requests; totals checked after each run | `npm run bench`, [BENCHMARK.md](BENCHMARK.md) |
 | End-to-end over MCP stdio | Discovery, schemas, the full flow with three identities, wrong role, other nonprofit, startup refusal | `tests/e2e.test.ts` |
 | HTTP mode | Bearer and path keys, 401s, the full flow over HTTP; 25 checks against a running server | `tests/http.test.ts`, `scripts/live-check.ts` |
 | Demo | Reproduces the brief's worked example through a real MCP client | `scripts/demo.ts` |
@@ -49,8 +50,8 @@ One role in one nonprofit per staff member. Rejection reasons are optional. Fund
 ## Known limitations and next priorities
 1. **Confidentiality.** Every tool result reaches the AI model in full, including participant names and free-text descriptions. There's no field classification, masking or read audit. *Next:* trim list outputs to ids, status and amounts; mask names; screen descriptions for restricted data; log reads.
 2. **Prompt injection.** Text written by one user reaches another user's assistant, and approve and pay aren't marked as needing human confirmation. *Next:* set `destructiveHint` on write tools and label user text as untrusted.
-3. **Retries.** A create without `client_request_id` duplicates. A lock wait over 5 s surfaces as `INTERNAL`, not as a retryable error.
+3. **Retries.** A create without `client_request_id` duplicates. A call that waits over 5 s for the write lock returns `BUSY` (nothing changed); the client has to retry it.
 4. **Business rules not covered:** duplicate requests for the same need, fund/purpose mismatch, approval thresholds, and cancellations or refunds (out of scope).
-5. **Platform.** A single SQLite file allows one writer and can't back several instances. There are no backups, rate limits, timeouts, metrics or alerts. *Production:* Postgres with row locks and row-level security, OAuth (SPEC section 9), and a gateway that handles rate limits.
+5. **Scale and platform.** A SQLite file has one write lock and lives on one machine, so it can't be shared by servers on different machines. Adding processes doesn't add write throughput, and with many busy writers an unlucky call can wait up to 5 s, because SQLite's lock isn't a queue. One HTTP-mode process tops out at about 450 to 700 calls a second. `list_requests` can't page past the newest 200. There are no backups, rate limits, timeouts, metrics or alerts. *Production:* Postgres (row locks, so different funds are approved in parallel; row-level security), several stateless instances behind a load balancer, OAuth (SPEC section 9), a gateway for rate limits, and a cursor on `list_requests`. Measurements are in [BENCHMARK.md](BENCHMARK.md).
 6. **HTTP mode (test only).** Keys sit in URLs and never expire. The hosted copy reseeds its data on every restart.
-7. **Not run:** load tests, and tests on Windows or macOS (developed and tested on Linux with Node 22.23.5).
+7. **Not run:** tests on Windows or macOS (developed and tested on Linux with Node 22.23.5).

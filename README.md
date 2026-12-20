@@ -7,7 +7,7 @@ A headless MCP server (TypeScript, stdio) for emergency-assistance funding at tw
 |---|---|
 | Technical specification / approach | [docs/SPEC.md](docs/SPEC.md): requirements R1 to R15, behaviour, data model, tools, permissions, acceptance criteria, implementation plan, production auth, revision log. [docs/DESIGN.md](docs/DESIGN.md): approach. Initial design from before coding: `docs/design/system-design.md`, `docs/DECISIONS.md` (**TODO author:** copy these in from your planning folder) |
 | Working solution | `src/` (run instructions below); demo: `npm run demo`, with a recorded run in [docs/DEMO.md](docs/DEMO.md) |
-| Automated tests | `tests/`: 38 tests (see [Tests and results](#tests-and-results)) |
+| Automated tests | `tests/`: 42 tests (see [Tests and results](#tests-and-results)); benchmark: `npm run bench`, results in [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | Setup and run instructions | [below](#setup) |
 | Assumptions, limitations, design decisions | [docs/DESIGN.md](docs/DESIGN.md) |
 | How AI was used | [below](#how-ai-was-used) |
@@ -17,10 +17,11 @@ You need Node.js **22.13 or newer**, because the server uses the built-in `node:
 ```bash
 npm ci               # install the pinned dependencies
 npm run db:reset     # create and seed data/community-bridge.db; separate from startup, run again any time to reset
-npm test             # 38 tests (about 5 s)
+npm test             # 42 tests (about 6 s)
 npm run demo         # MCP client demo: discover tools, create -> approve -> pay -> funding summary
 npm run typecheck
 npm run test:coverage
+npm run bench        # optional, about 75 s: throughput, latency and where it stops scaling
 ```
 
 ## Run the server
@@ -67,22 +68,26 @@ MCP_URL=http://localhost:3000 MCP_ACCESS_KEYS='<json>' npm run live-check   # 25
 |---|---|---|
 | `tests/service.test.ts` | 24 | Every business rule and failure case on a real SQLite file. Each failure case asserts the DB is unchanged |
 | `tests/money.test.ts` | 3 | Exact dollar parsing and formatting |
-| `tests/concurrency.test.ts` | 2 | Real OS processes racing to approve |
+| `tests/concurrency.test.ts` | 6 | Real OS processes released at the same instant: competing approvals, double approval, approve vs reject, double payment, duplicate create; a lock timeout returns `BUSY` |
 | `tests/e2e.test.ts` | 5 | Over MCP stdio: discovery, full flow, schema errors, identity |
 | `tests/http.test.ts` | 4 | HTTP mode: keys, 401s, full flow |
 
-**Actual results** (2026-12-20, Linux, Node 22.23.5): `npm test` **38 of 38 passed**. `npm run typecheck` is clean. `npm run demo` passes all 21 checks and matches the brief's numbers. `live-check` **25 of 25 passed** against a local HTTP server, and against the hosted test copy. Coverage: **84%** of statements overall, `service.ts` 99%, `money.ts` 100% (details and caveats in [DESIGN.md](docs/DESIGN.md#validation-approach)).
-**Not run:** load tests, and Windows or macOS.
+**Actual results** (2026-12-20, Linux, Node 22.23.5): `npm test` **42 of 42 passed**. `npm run typecheck` is clean. `npm run demo` passes all 21 checks and matches the brief's numbers. `live-check` **25 of 25 passed** against a local HTTP server, and against the hosted test copy. Coverage: **84%** of statements overall, `service.ts` 99%, `money.ts` 100% (details and caveats in [DESIGN.md](docs/DESIGN.md#validation-approach)).
+`npm run bench` results and what they mean are in [docs/BENCHMARK.md](docs/BENCHMARK.md).
+**Not run:** Windows or macOS.
 
 ### How competing approvals are handled (R11)
 - **The lock:** approval runs in `BEGIN IMMEDIATE`, so SQLite lets only one writer in at a time across every process sharing the file.
 - **The two guarded updates:** inside the transaction, the request moves only `WHERE status = 'Pending'`, and the fund's committed total rises only `WHERE allocation − committed − paid >= amount`. Otherwise the caller gets `INSUFFICIENT_FUNDS` and the transaction rolls back.
 - **The backstop:** a table rule, `CHECK (committed + paid <= allocation)`.
+- **Identity too:** the caller's identity and role are checked inside the same transaction, so there's no gap between the permission check and the write.
+- **Under heavy load:** a writer waits up to 5 s for the lock. If it still can't get it, the call returns `BUSY` with `retryable: true`, and nothing has changed.
 
 **How it was verified:**
-- `tests/concurrency.test.ts` starts 10 OS processes that approve $400 requests on a $2,500 fund at the same moment. Exactly 6 succeed, and committed is $2,400.
-- Another test races 6 processes on one request, and exactly 1 succeeds.
-- Mutation check: with the `available >= amount` guard removed, the first test fails.
+- `tests/concurrency.test.ts` starts one OS process per action, waits until all are ready, then releases them together, so their transactions overlap (measured: all start within 2 to 8 ms of each other).
+- 10 processes approve $400 requests on a $2,500 fund: exactly 6 succeed, and committed is $2,400. 6 processes approve one request: exactly 1 succeeds. Approve against reject on one request: one wins, and the fund matches the winner. 6 payments of one request: paid once. 6 creates with one `client_request_id`: one request.
+- Mutation checks: with the `available >= amount` guard removed, the first test fails. A planted check-then-act bug (read the fund outside the lock, then write) is caught in 5 of 5 runs; the earlier version of the test, without the start barrier, caught it in only 2 of 3.
+- `npm run bench` runs up to 16 processes approving at once; the fund totals matched the approved requests after every run ([docs/BENCHMARK.md](docs/BENCHMARK.md)).
 
 ## Requirement → implementation → tests
 | Req | Implementation | Tests |
@@ -97,7 +102,7 @@ MCP_URL=http://localhost:3000 MCP_ACCESS_KEYS='<json>' npm run live-check   # 25
 | R8 transitions, no edits | `requireStatus`, `transition`, DB trigger | "disallowed transitions", "database refuses edits" |
 | R9 money | `money.ts`, the `amount` schema in `server.ts`, DB integer checks | `money.test.ts`; "exact cents"; e2e amount validation |
 | R10 tools | `server.ts` | e2e discovery, output schemas, advertised amount format |
-| R11 concurrency | `db.inWriteTransaction`, guarded UPDATE, CHECK | `concurrency.test.ts` (2 tests); "CHECK rule blocks overspend" |
+| R11 concurrency | `db.inWriteTransaction`, guarded UPDATE, CHECK | `concurrency.test.ts` (6 tests); "CHECK rule blocks overspend"; `npm run bench` |
 | R12 retries | `INVALID_STATE` on repeats; `client_request_id` | "retries and duplicates" (4 tests) |
 | R13 storage, seed | `db.ts`, `seed.ts`, `npm run db:reset` | every test resets a temp DB; startup refuses an empty DB |
 | R14 logs | `logger.ts` (stderr only) | the e2e tests run over stdio, where any stray stdout would break the protocol |
@@ -124,9 +129,16 @@ I used Claude (via Claude Code) for planning, implementation, testing and review
      - A security review and a 55-scenario failure catalogue ran probes that confirmed real gaps. Two were fixed (dollar strings, the empty-DB message); the rest are listed in DESIGN.md as limitations.
    - *Evidence:* hosting logs, probe output, test runs.
    - *Correction:* a scripted edit by Claude duplicated a command-line flag in the race test; it was caught on inspection and fixed.
+4. **Race conditions and scalability.**
+   - *Prompt:* "does it satisfy race conditions? and scalability issues?"
+   - *Results:*
+     - Claude tested its own race test first, and found it weak: a planted check-then-act bug slipped through 1 run in 3, because processes often started one after another. It added a start barrier (now 5 of 5) and three more races.
+     - Reviewing every concurrent path found three smaller races, all fixed: identity checked outside the write lock, a fund summary read in two steps (an amount could show in neither committed nor pending), and a "database is locked" failure when one server started while another was shutting down (5 of 8 test runs).
+     - A benchmark (`npm run bench`) measured the limits. It led to two indexes (list 71 ms to 0.3 ms at 100,000 requests) and a retryable `BUSY` error in place of `INTERNAL`.
+   - *Evidence:* test runs before and after each fix; [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## Time spent
 > **TODO (author):** actual active time, for example planning and design _h, build and tests _h, reviews and docs _h.
 
 ## Project layout
-`src/` server code (see [DESIGN.md](docs/DESIGN.md#approach)) · `scripts/` reset, demo, MCP client helper, HTTP key generator, live check · `tests/` · `docs/` spec and design · `data/` SQLite file (created by `db:reset`, git-ignored)
+`src/` server code (see [DESIGN.md](docs/DESIGN.md#approach)) · `scripts/` reset, demo, MCP client helper, HTTP key generator, live check, benchmark · `tests/` · `docs/` spec and design · `data/` SQLite file (created by `db:reset`, git-ignored)

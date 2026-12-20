@@ -81,7 +81,7 @@ Demo passed: 21 checks across 13 steps.
 ```
 
 ## Test run (same day)
-<details><summary>npm test: 38 of 38 passed</summary>
+<details><summary>npm test: 42 of 42 passed</summary>
 
 ```text
  ✓ tests/e2e.test.ts > end-to-end through MCP stdio (R1-R7, R10, R14) > discovers tools, then create -> approve -> pay -> summary with the right identities
@@ -89,8 +89,12 @@ Demo passed: 21 checks across 13 steps.
  ✓ tests/e2e.test.ts > end-to-end through MCP stdio (R1-R7, R10, R14) > tools/list advertises the dollar format so models can see it
  ✓ tests/e2e.test.ts > end-to-end through MCP stdio (R1-R7, R10, R14) > tool arguments cannot change identity (extra fields are ignored)
  ✓ tests/e2e.test.ts > end-to-end through MCP stdio (R1-R7, R10, R14) > server refuses to start with a missing or unknown identity
- ✓ tests/concurrency.test.ts > competing approvals (R11) > separate processes racing to approve against one fund never overspend it
- ✓ tests/concurrency.test.ts > competing approvals (R11) > separate processes racing to approve the SAME request reserve it only once
+ ✓ tests/concurrency.test.ts > races between separate processes (R11, R12) > competing approvals against one fund never overspend it
+ ✓ tests/concurrency.test.ts > races between separate processes (R11, R12) > the same request approved by several processes at once is reserved only once
+ ✓ tests/concurrency.test.ts > races between separate processes (R11, R12) > approve and reject racing on one request: exactly one wins and the money matches it
+ ✓ tests/concurrency.test.ts > races between separate processes (R11, R12) > a payment recorded by several processes at once is applied once
+ ✓ tests/concurrency.test.ts > races between separate processes (R11, R12) > simultaneous creates with one client_request_id make exactly one request
+ ✓ tests/concurrency.test.ts > races between separate processes (R11, R12) > a write that cannot get the lock in time fails as BUSY, changes nothing, and works on retry
  ✓ tests/service.test.ts > state transitions and funding math (R4-R7, R9) > R4: submitting creates a Pending request and reserves nothing
  ✓ tests/service.test.ts > state transitions and funding math (R4-R7, R9) > R5/R7: brief example - approve $300 of $10,000 leaves $9,700; paying leaves $300 paid, $0 committed, $9,700 available
  ✓ tests/service.test.ts > state transitions and funding math (R4-R7, R9) > R6: rejecting a Pending request leaves funding unchanged
@@ -123,6 +127,6 @@ Demo passed: 21 checks across 13 steps.
  ✓ tests/money.test.ts > exact money handling (R9) > rejects anything that is not a plain positive dollar amount
  ✓ tests/money.test.ts > exact money handling (R9) > formats cents back to dollars
  Test Files  5 passed (5)
-      Tests  38 passed (38)
+      Tests  42 passed (42)
 ```
 </details>
